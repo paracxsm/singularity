@@ -15,7 +15,7 @@ Your Spotify library and SoundCloud in one dark, Apple-style player for Mac, Win
 2. Fill in a name and description. Under **APIs used**, tick **Web API** and **Web Playback SDK**.
 3. Add both redirect URIs exactly as written, including the trailing slash:
    - `http://127.0.0.1:5173/` (local testing)
-   - `https://YOUR-GITHUB-USERNAME.github.io/singularity/` (live)
+   - `https://paracxsm.github.io/singularity/` (live)
 4. Copy the **Client ID** into `config.js`. It is not a secret.
 
 Development Mode allows 5 users. You are the only one who needs access.
@@ -32,7 +32,7 @@ Open http://127.0.0.1:5173/. Use `127.0.0.1`, not `localhost`, because Spotify r
 
 1. Create a public repo named `singularity` and push this folder to it.
 2. In the repo, go to **Settings > Pages > Source: Deploy from a branch**, then pick `main` and `/ (root)`.
-3. Open `https://YOUR-GITHUB-USERNAME.github.io/singularity/`.
+3. Open `https://paracxsm.github.io/singularity/`.
 
 After each change, bump `CACHE` in `sw.js` (`lw-v2`, `lw-v3`, ...). Installed copies refresh on their next launch.
 
@@ -40,7 +40,7 @@ After each change, bump `CACHE` in `sw.js` (`lw-v2`, `lw-v3`, ...). Installed co
 
 The desktop app is the site installed from the browser. It reuses the browser already on the computer, so there is nothing to download or build, Spotify plays inside it, and it updates itself.
 
-1. Open `https://YOUR-GITHUB-USERNAME.github.io/singularity/` in **Edge or Chrome**.
+1. Open `https://paracxsm.github.io/singularity/` in **Edge or Chrome**.
 2. Click the **Install** icon at the right end of the address bar (or **... > Apps > Install Singularity**).
 3. It opens in its own window and gets a Start menu and taskbar entry (Windows) or a Dock and Launchpad icon (Mac). Pin it like any app. Media keys work.
 
@@ -51,7 +51,7 @@ Safari on Mac also works through **File > Add to Dock**. Use Chrome or Edge on t
 You need your Mac, Xcode, and a USB cable.
 
 1. `brew install xcodegen`
-2. In `ios/project.yml`, set `SingularityURL` to your GitHub Pages URL. Change `com.example` in both places to something unique, such as `com.yourname`.
+2. `ios/project.yml` is already set to `https://paracxsm.github.io/singularity/` and the bundle ID `com.paracxsm.singularity`. If Xcode says the bundle ID is taken, change `com.paracxsm` in both places to something else.
 3. `cd ios && xcodegen`, then open `Singularity.xcodeproj`.
 4. Under **Signing & Capabilities**, pick your Apple ID as the Team (a free one works).
 5. Plug in the iPhone and select it as the run target. Press **Run**.
