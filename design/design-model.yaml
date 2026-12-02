@@ -1,0 +1,79 @@
+# Singularity design model (hue Phase 7). Single source of truth for styles.css.
+# Direction chosen 2026-12-01: "Singularity". Replaces the Hi-fi deck look.
+name: "Singularity"
+philosophy: "A supermassive black hole that pulls two libraries into one. Deep space chrome stays quiet and neutral; the only light is the accretion disk, so warmth means something is happening."
+product: "One player for my Spotify and SoundCloud on Mac, PC and iPhone"
+character: "calm, gravitational, warm-at-the-core"
+world: "black hole imaging, accretion disks, photon rings, deep-space dark"
+moments:
+  - "Black hole (blackhole.js, ray-traced WebGL): flies in on Home (in front of content, which scrolls behind it), sits smaller behind Search, Library and detail pages and glides between framings, and is small in the Now Playing strip. Light bends around it so the far disk arcs over and under; the disk orbits with Keplerian shear, faster while music plays"
+  - "Lensing (Home, Chromium): an SVG displacement lens under the hole pulls items inward with a swirl; it turns with the disk and breathes slightly"
+  - "Orbit ring: an accretion-gradient ring turns around album art while it plays (mini player, deck)"
+  - "Cover resolves out of a blur on track change"
+  - "Library counter: five digit wheels roll to the liked-songs count once"
+signature: "Pull-in: what you play is pulled along a curve into the mini player, speeding up, turning and shrinking as it falls in. Also the photon-trail scrubber"
+primary_mode: "dark"
+brand_type: "content-rich"
+mono_for_code: false
+mono_for_metrics: true   # timecodes, counts, catalog meta
+
+primitives:
+  colors:
+    void: { 950: "#08080B", 900: "#111116", 850: "#18181E", 800: "#222228", 600: "#4D4D57", 400: "#82828E", 300: "#A5A5B0", 50: "#ECECF2" }
+    accretion: { white: "#FFF1D6", gold: "#FFCD78", amber: "#FF8A34", ember: "#BE4016", ink: "#1A0C05" }
+    error: "#FF7A66"
+  spacing: [4, 8, 12, 16, 20, 24, 32, 40, 48]
+  radii: [6, 10, 14, 18]
+
+tokens:
+  colors:
+    background: "{void.950}"
+    surface1: "{void.900}"
+    surface2: "{void.850}"
+    surface3: "{void.800}"
+    line: "rgba(236,236,242,0.08)"
+    line_strong: "rgba(236,236,242,0.14)"
+    text1: "{void.50}"
+    text2: "{void.300}"
+    text3: "{void.400}"
+    text4: "{void.600}"
+    accent: "{accretion.amber}"      # dots, playing row, like, scrubber; never a surface
+    hot: "{accretion.white}"         # scrubber head, photon ring
+    disk: "conic white > gold > amber > ember > dark > back"
+    primary_button: "{void.50} on {void.950} text"
+  radii: { control: 6, button: 10, card: 14, sheet: 18 }
+  typography:
+    sans: { family: "Sora", weights: [400, 500, 600] }
+    mono: { family: "Martian Mono", weights: [400, 500], use: "timecodes, counts, meta lines, counter digits" }
+    page_title: "clamp(30px, 5.5vw, 40px) / 500 / -0.035em"
+    welcome_title: "clamp(32px, 6.5vw, 56px) / 500 / -0.04em"
+    section: "18px / 500"
+    body: "15px / 400"
+    meta: "11-12px mono / 400"
+  elevation: "surface steps + hairlines; soft neutral shadow only on things that float"
+  motion:
+    ease_out: "cubic-bezier(0.23, 1, 0.32, 1)"
+    ease_drawer: "cubic-bezier(0.32, 0.72, 0, 1)"
+    press: "scale(0.97) 160ms"
+    disk: "rotate 40s idle, 9s while playing"
+    orbit: "rotate 3s linear, only while playing"
+    art_swap: "600ms ease_out from blur(14px) scale(0.96)"
+    counter: "digit wheels 1100ms ease_out, staggered, once per view"
+    reduced_motion: "disk, orbit, VU and field drift stop; sheet fades"
+  iconography: "authored SVG sprite, 1.5 stroke, round caps, 22px"
+  logo: "the same ray-traced black hole, rendered by tools/icon.html; wordmark 'singularity' lowercase in Sora 500"
+
+components:
+  dock: "phone: full-width bottom bar, amber bar slides over active tab; >=720px: floating 360px panel"
+  deck_panel: "Home top: art in orbit ring + 'Playing on <device>' line; sits over the black hole backdrop"
+  horizon: "Now Playing strip: small black hole + mono timecode"
+  keys: "transport as one key bank: prev | play (off-white) | next"
+  rows: "60px, hairline inset past art; playing row amber + VU bars"
+
+anti_patterns:
+  - "Never violet or purple nebula tints"
+  - "No starfields, no gradient text, no decorative glows outside the black hole"
+  - "No accent-filled surfaces; amber is light, not paint"
+  - "No hype copy; space words only where they read naturally ('Nothing in orbit yet')"
+  - "No looping motion that is not live state, except the slow idle disk"
+  - "No uppercase tracked labels"

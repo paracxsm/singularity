@@ -1,0 +1,10 @@
+<!doctype html>
+<!-- Renders the app icon from the same black hole as the app. Screenshot #c at 1024px, then
+     scale down to icons/icon-{180,192,512}.png and ios/.../icon-1024.png. -->
+<meta charset="utf-8">
+<style>html, body { margin: 0; background: #08080B; } canvas { width: 1024px; height: 1024px; display: block; }</style>
+<canvas id="c"></canvas>
+<script type="module">
+  import { mount } from '../blackhole.js';
+  mount(document.getElementById('c'), { center: [0.5, 0.5], size: 0.15, roll: -0.12, incl: 0.1, pixels: 1024 * 1024 });
+</script>
