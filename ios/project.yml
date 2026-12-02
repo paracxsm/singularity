@@ -21,6 +21,10 @@ targets:
         INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_CFBundleDisplayName: Singularity
+        SWIFT_VERSION: "5.0"
+        # CarPlay: on for the Simulator only, because a free Apple ID can't sign the CarPlay entitlement
+        # for a real iPhone. Once Apple approves your request (paid account), delete "[sdk=iphonesimulator*]".
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": CarPlay.entitlements
     info:
       path: Sources/Info.plist
       properties:
@@ -28,6 +32,14 @@ targets:
         LSApplicationQueriesSchemes: [spotify]
         UILaunchScreen: { UIColorName: "" }
         UIViewControllerBasedStatusBarAppearance: false
+        SpotifyClientID: 418c0a6f151c4ee9a5d33c5655ff5602   # same as config.js, not a secret
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneClassName: CPTemplateApplicationScene
+                UISceneConfigurationName: CarPlay
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
         UIStatusBarStyle: UIStatusBarStyleLightContent
         # Set to your GitHub Pages URL (must match the Spotify redirect URI exactly).
         SingularityURL: https://YOUR-GITHUB-USERNAME.github.io/singularity/

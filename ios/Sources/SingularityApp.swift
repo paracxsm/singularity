@@ -3,7 +3,8 @@ import WebKit
 import AVFoundation
 
 // Thin native shell: the app itself is the web build on GitHub Pages.
-// Native adds: background/lock-screen audio, in-app Spotify sign-in, and opening the Spotify app.
+// Native adds: background/lock-screen audio, in-app Spotify sign-in, opening the Spotify app,
+// and CarPlay (CarPlay.swift), which gets the Spotify sign-in from the web app through Bridge.
 @main
 struct SingularityApp: App {
     init() {
@@ -33,7 +34,10 @@ struct WebView: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default() // keeps the Spotify sign-in between launches
+        config.userContentController.add(context.coordinator, name: "auth")
+        config.userContentController.addUserScript(WKUserScript(source: Bridge.watchScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: config)
+        Bridge.web = web
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.isOpaque = false
@@ -47,9 +51,18 @@ struct WebView: UIViewRepresentable {
 
     func updateUIView(_ web: WKWebView, context: Context) {}
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         let home: URL
         init(home: URL) { self.home = home }
+
+        // The web app's Spotify tokens, sent by Bridge.watchScript. Only the app's own page counts,
+        // not the Spotify sign-in pages that load in the same view.
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == home.host else { return }
+            let j = (try? JSONSerialization.jsonObject(with: Data((message.body as? String ?? "").utf8))) as? [String: Any]
+            let access = j?["access_token"] as? String, refresh = j?["refresh_token"] as? String, expires = j?["expires"] as? Double
+            Task { await Spotify.shared.adopt(access: access, refresh: refresh, expiresMs: expires) }
+        }
 
         func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

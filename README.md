@@ -5,7 +5,7 @@ Your Spotify library and SoundCloud in one dark, Apple-style player for Mac, Win
 ## How the three devices stay linked
 
 - **Spotify is the shared state.** Every device reads the same library and asks Spotify what is playing on any of your devices (Spotify Connect). Open the app anywhere and the mini player shows what is playing. Tap the device chip in Now Playing to move playback, for example from your phone to your PC.
-- **Mac and Windows** play Spotify inside the app. The app registers itself as a Spotify device named "Singularity · Mac" or "Singularity · Windows".
+- **Mac and Windows** use the desktop app in `desktop/`, which plays Spotify inside itself. It registers as a Spotify device named "Singularity · Mac" or "Singularity · Windows".
 - **iPhone** controls the Spotify app. Apple blocks Spotify's web player on iOS, so audio comes from the Spotify app in the background. If it says no device was found, open the Spotify app once.
 - **SoundCloud** plays through SoundCloud's official widget. Sources (usernames and links) are saved per device, so add them on each one.
 
@@ -36,9 +36,31 @@ Open http://127.0.0.1:5173/. Use `127.0.0.1`, not `localhost`, because Spotify r
 
 After each change, bump `CACHE` in `sw.js` (`lw-v2`, `lw-v3`, ...). Installed copies refresh on their next launch.
 
-## 4. Install on Mac and Windows
+## 4. Desktop app (Windows and Mac)
 
-Open the live URL in **Chrome or Edge**, then choose **Install** (the icon in the address bar). The app gets its own window and dock or taskbar icon, and media keys work. Safari on Mac (**File > Add to Dock**) also works. If Safari cannot play Spotify inside the app, the app falls back to controlling the Spotify app.
+`desktop/` wraps the live site in its own window using castLabs Electron, a build of Electron with Google's Widevine DRM so Spotify can play inside the app. It loads the GitHub Pages URL, so web changes reach it without a rebuild. Set that URL once in `desktop/package.json` under `singularity.url`.
+
+Build it on each computer (Node.js 22 or later):
+
+```
+cd desktop
+npm install
+npm run dist:win     # Windows: dist/Singularity Setup 1.0.0.exe
+npm run dist:mac     # Mac (run on the Mac): a .dmg in dist/
+```
+
+`npm run dev` opens it against the local server at http://127.0.0.1:5173/ instead.
+
+**Spotify inside the app needs one free sign-up.** Spotify only plays DRM audio in apps signed by castLabs' VMP service. Set it up once per computer, then rebuild:
+
+```
+python -m pip install --upgrade castlabs-evs
+python -m castlabs_evs.account signup
+```
+
+The build signs automatically when that account exists. Without it the app still works but plays through the Spotify app on another device (Spotify Connect).
+
+Windows shows a SmartScreen warning the first time because the installer is not code-signed. Choose **More info > Run anyway**.
 
 ## 5. Install on iPhone (sideload with Xcode, no App Store)
 
@@ -54,6 +76,13 @@ You need your Mac, Xcode, and a USB cable.
 A free Apple ID signature expires after **7 days**. Press Run again to re-sign. A paid developer account ($99/yr) lasts a year. The app's contents update from GitHub Pages, so you never need to rebuild for app changes. Re-sign only when the 7 days run out.
 
 The native shell adds lock-screen and background audio for SoundCloud, keeps the Spotify sign-in inside the app, and opens the Spotify app when needed.
+
+### CarPlay
+
+CarPlay shows three lists from your Spotify account: Recent, Playlists and On repeat. Choosing one starts it in the Spotify app on the iPhone, so the car's Now Playing screen and steering-wheel buttons are Spotify's. Sign in to Spotify in the iPhone app once first; CarPlay reuses that sign-in. SoundCloud is not available in CarPlay.
+
+- **Try it now (free Apple ID):** run the app in the iPhone Simulator, then choose **I/O > External Displays > CarPlay** in the Simulator menu.
+- **In your car:** Apple must grant the CarPlay audio entitlement, which needs the paid Apple Developer Program. Request it at https://developer.apple.com/contact/carplay/ (category: Audio). Once approved, delete `[sdk=iphonesimulator*]` from the `CODE_SIGN_ENTITLEMENTS` line in `ios/project.yml`, run `xcodegen` again and press Run.
 
 ## Limits worth knowing
 

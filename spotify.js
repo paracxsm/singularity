@@ -67,6 +67,7 @@ async function token(body) {
 
 let refreshing = null;
 export async function accessToken() {
+  tok = store.get(KEY) || tok; // another copy (the iPhone app's CarPlay side) may have refreshed it
   if (!tok) throw new Error('Not signed in to Spotify.');
   if (Date.now() < tok.expires) return tok.access_token;
   refreshing ??= token({ grant_type: 'refresh_token', refresh_token: tok.refresh_token }).finally(() => { refreshing = null; });
