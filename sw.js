@@ -1,5 +1,5 @@
 // App shell cache: serve instantly, refresh in the background. Never caches API or audio.
-const CACHE = 'singularity-v6';
+const CACHE = 'singularity-v7';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'player.js', 'spotify.js', 'blackhole.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-180.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));

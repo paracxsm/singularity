@@ -5,7 +5,7 @@ Your Spotify library and SoundCloud in one dark, Apple-style player for Mac, Win
 ## How the three devices stay linked
 
 - **Spotify is the shared state.** Every device reads the same library and asks Spotify what is playing on any of your devices (Spotify Connect). Open the app anywhere and the mini player shows what is playing. Tap the device chip in Now Playing to move playback, for example from your phone to your PC.
-- **Mac and Windows** use the desktop app in `desktop/`, which plays Spotify inside itself. It registers as a Spotify device named "Singularity · Mac" or "Singularity · Windows".
+- **Mac and Windows** play Spotify inside the app. The app registers itself as a Spotify device named "Singularity · Mac" or "Singularity · Windows".
 - **iPhone** controls the Spotify app. Apple blocks Spotify's web player on iOS, so audio comes from the Spotify app in the background. If it says no device was found, open the Spotify app once.
 - **SoundCloud** plays through SoundCloud's official widget. Sources (usernames and links) are saved per device, so add them on each one.
 
@@ -36,31 +36,15 @@ Open http://127.0.0.1:5173/. Use `127.0.0.1`, not `localhost`, because Spotify r
 
 After each change, bump `CACHE` in `sw.js` (`lw-v2`, `lw-v3`, ...). Installed copies refresh on their next launch.
 
-## 4. Desktop app (Windows and Mac)
+## 4. Install on Windows and Mac
 
-`desktop/` wraps the live site in its own window using castLabs Electron, a build of Electron with Google's Widevine DRM so Spotify can play inside the app. It loads the GitHub Pages URL, so web changes reach it without a rebuild. Set that URL once in `desktop/package.json` under `singularity.url`.
+The desktop app is the site installed from the browser. It reuses the browser already on the computer, so there is nothing to download or build, Spotify plays inside it, and it updates itself.
 
-Build it on each computer (Node.js 22 or later):
+1. Open `https://YOUR-GITHUB-USERNAME.github.io/singularity/` in **Edge or Chrome**.
+2. Click the **Install** icon at the right end of the address bar (or **... > Apps > Install Singularity**).
+3. It opens in its own window and gets a Start menu and taskbar entry (Windows) or a Dock and Launchpad icon (Mac). Pin it like any app. Media keys work.
 
-```
-cd desktop
-npm install
-npm run dist:win     # Windows: dist/Singularity Setup 1.0.0.exe
-npm run dist:mac     # Mac (run on the Mac): a .dmg in dist/
-```
-
-`npm run dev` opens it against the local server at http://127.0.0.1:5173/ instead.
-
-**Spotify inside the app needs one free sign-up.** Spotify only plays DRM audio in apps signed by castLabs' VMP service. Set it up once per computer, then rebuild:
-
-```
-python -m pip install --upgrade castlabs-evs
-python -m castlabs_evs.account signup
-```
-
-The build signs automatically when that account exists. Without it the app still works but plays through the Spotify app on another device (Spotify Connect).
-
-Windows shows a SmartScreen warning the first time because the installer is not code-signed. Choose **More info > Run anyway**.
+Safari on Mac also works through **File > Add to Dock**. Use Chrome or Edge on the MacBook to be safe: Spotify's in-app player is most reliable there.
 
 ## 5. Install on iPhone (sideload with Xcode, no App Store)
 
