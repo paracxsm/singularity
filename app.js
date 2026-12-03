@@ -30,8 +30,9 @@ const fail = (e) => {
 const brand = () => `<span class="brand"><img src="icons/icon-192.png" alt="">singularity</span>`;
 
 // Tape-counter numeral: each digit wheel rolls to its value once, left to right.
-const counter = (n) => [...String(Math.max(0, n)).padStart(5, '0')].map((d, k) =>
-  `<span class="digit"><span data-to="${d}" style="--d:${k * 70}ms">${[...'0123456789'].map((x) => `<i>${x}</i>`).join('')}</span></span>`).join('');
+// Leading zeros are dimmed so the real number reads first, like a tape deck's counter.
+const counter = (n) => [...String(Math.max(0, n)).padStart(5, '0')].map((d, k, a) =>
+  `<span class="digit${k < a.length - String(Math.max(0, n)).length ? ' lead' : ''}"><span data-to="${d}" style="--d:${k * 70}ms">${[...'0123456789'].map((x) => `<i>${x}</i>`).join('')}</span></span>`).join('');
 function rollCounter(el) {
   requestAnimationFrame(() => requestAnimationFrame(() =>
     el.querySelectorAll('[data-to]').forEach((s) => { s.style.transform = `translateY(calc(${-s.dataset.to} * 1.18em))`; })));
@@ -215,7 +216,7 @@ const views = {
     libTab(tab);
     const waiting = [['heart', 'Liked songs'], ['library', 'Playlists'], ['play', 'Albums'], ['speaker', 'Artists you follow']];
     const out = sp.signedIn() ? `<p style="margin-top:40px"><button class="btn" data-act="logout">Sign out of Spotify</button></p>`
-      : `<h2 class="section-title">From Spotify</h2><div class="group">${waiting.map(([i, t]) => `<div class="row waiting">${img('', '', i)}<span class="txt"><span class="t1">${t}</span><span class="t2">Shows up here once you connect Spotify</span></span></div>`).join('')}</div>
+      : `<h2 class="section-title">From Spotify</h2><p class="hint">Shows up here once you connect Spotify.</p><div class="group" style="margin-top:12px">${waiting.map(([i, t]) => `<div class="row waiting">${img('', '', i)}<span class="txt"><span class="t1">${t}</span></span></div>`).join('')}</div>
         <p style="margin-top:16px"><button class="btn primary" data-act="login">Connect Spotify</button></p>`;
     view.insertAdjacentHTML('beforeend', out);
   },

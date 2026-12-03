@@ -43,8 +43,9 @@ vec3 stars(vec3 d) {
 }
 
 vec3 heat(float x) { // 0 cool outer gas .. 1 white-hot inner edge
-  vec3 c = mix(vec3(0.40, 0.16, 0.06), vec3(0.98, 0.58, 0.30), smoothstep(0.0, 0.55, x));
-  return mix(c, vec3(1.0, 0.92, 0.80), smoothstep(0.5, 1.0, x));
+  vec3 c = mix(vec3(0.40, 0.06, 0.005), vec3(1.0, 0.38, 0.05), smoothstep(0.0, 0.45, x));  // ember to amber
+  c = mix(c, vec3(1.0, 0.72, 0.30), smoothstep(0.4, 0.75, x));                              // gold
+  return mix(c, vec3(1.0, 0.95, 0.85), smoothstep(0.7, 1.0, x));                            // white-hot
 }
 
 // Gas density at one moment of the orbit. tau is how long the gas has been shearing.
@@ -52,7 +53,7 @@ float gas(float phi, float r, float tau, float seed, float detail) {
   float ang = phi - tau * 10.0 * pow(r, -1.5);       // Kepler: inner gas laps the outer gas
   vec2 c = vec2(cos(ang), sin(ang));                 // sampled on a circle, so no seam
   float clump = fbm(vec3(c * 4.5, r * 0.6 + seed + T * 0.05), detail);   // knots of gas you can watch orbit
-  float streak = mix(0.47, fbm(vec3(c * 2.4, r * 0.75 + clump * 1.2 + seed), detail), 0.35 + 0.65 * detail);
+  float streak = mix(0.47, fbm(vec3(c * 2.4, r * 1.3 + clump * 1.2 + seed), detail), 0.35 + 0.65 * detail);
   return 0.6 * clump + 0.55 * streak;
 }
 
@@ -69,16 +70,16 @@ vec4 disk(vec3 q, vec3 dir, float bent) {
   float P = 6.0, k = T / P, f1 = fract(k), f2 = fract(k + 0.5);
   float dens = gas(phi, r, 1.0 + f1 * P, floor(k) * 7.31, detail) * (1.0 - abs(2.0 * f1 - 1.0))
              + gas(phi, r, 1.0 + f2 * P, floor(k + 0.5) * 7.31 + 3.7, detail) * (1.0 - abs(2.0 * f2 - 1.0));
-  dens = smoothstep(0.2, 0.85, dens);
+  dens = smoothstep(0.25, 0.9, dens);
   float x = 1.0 - (r - RIN) / (ROUT - RIN);          // 1 at the inner edge
   float edge = smoothstep(RIN - 0.3, RIN + 0.6, r) * smoothstep(ROUT, ROUT - 6.0, r);
   // Doppler beaming and gravitational redshift, softened so one side is brighter, not blown out.
   vec3 vel = vec3(-sin(phi), 0.0, cos(phi));
   float beta = sqrt(0.5 / r);
   float g = sqrt(1.0 - beta * beta) / (1.0 - beta * dot(vel, -dir)) * sqrt(1.0 - 1.0 / r);
-  float boost = mix(1.0, g * g * g, 0.55);
-  float a = edge * (0.2 + 0.8 * dens) * (0.35 + 0.65 * x);
-  vec3 col = heat(clamp(x * 0.85 + (g - 0.8) * 0.4 + dens * 0.15, 0.0, 1.0)) * boost * (0.5 + 1.6 * x * x);
+  float boost = mix(1.0, g * g * g, 0.75);
+  float a = edge * (0.08 + 0.92 * dens) * (0.3 + 0.7 * x);   // dark lanes between the streaks
+  vec3 col = heat(clamp(x * 0.85 + (g - 0.8) * 0.4 + dens * 0.15, 0.0, 1.0)) * boost * (0.3 + 2.0 * x * x);
   return vec4(col * a * 2.0, clamp(a * 1.1, 0.0, 1.0));
 }
 
@@ -93,7 +94,6 @@ vec4 trace(vec2 uv) {
   float tr = 1.0, captured = 0.0, glow = 0.0, rmin = 1e3;
   for (int i = 0; i < 240; i++) {
     float r2 = dot(p, p), r = sqrt(r2);
-    rmin = min(rmin, r);
     if (r < 1.0) { captured = 1.0; break; }
     if (r > dist + 1.0 && dot(p, v) > 0.0) break;
     float dt = 0.06 * r;
@@ -102,6 +102,8 @@ vec4 trace(vec2 uv) {
     glow += tr * smoothstep(RIN - 0.5, RIN + 1.0, rr) * pow(max(0.0, 1.0 - (rr - RIN) / (ROUT - RIN + 3.0)), 2.0) * exp(-abs(p.y) * 2.5) * dt;
     v += -1.5 * h2 * p / (r2 * r2 * r) * dt;          // photon orbit equation in Schwarzschild space
     vec3 pn = p + v * dt;
+    // Closest approach along this step, not just at its ends: sampled ends make the thin ring dotted.
+    rmin = min(rmin, length(p + v * dt * clamp(-dot(p, v) / (dot(v, v) * dt), 0.0, 1.0)));
     if (p.y * pn.y < 0.0) {
       vec4 d = disk(mix(p, pn, p.y / (p.y - pn.y)), normalize(v), dot(normalize(v), v0));
       col += tr * d.rgb;
@@ -113,10 +115,13 @@ vec4 trace(vec2 uv) {
   }
   col += vec3(1.0, 0.62, 0.36) * glow * 0.07;
   // Rays that skim the photon sphere and escape glow: the bright rim around the shadow.
-  col += tr * (1.0 - captured) * vec3(1.0, 0.85, 0.68) * exp(-(rmin - 1.5) * 5.0) * 0.3;
+  col += tr * (1.0 - captured) * vec3(1.0, 0.85, 0.68) * (exp(-(rmin - 1.5) * 5.0) * 0.25 + exp(-(rmin - 1.5) * 40.0) * 1.1);
   col += tr * (1.0 - captured) * stars(normalize(v));
   vec3 haze = vec3(0.85, 0.5, 0.28) * exp(-length(uv) * 2.2) * 0.12 * (1.0 - captured);
-  return vec4(1.0 - exp(-col * 1.2) + tr * haze, 1.0 - tr + tr * captured);
+  // Tone map on the brightest channel so orange gas stays orange; only the hottest light burns to white.
+  float mx = max(col.r, max(col.g, col.b));
+  vec3 tm = mix(col * (1.0 - exp(-mx * 1.2)) / max(mx, 1e-4), 1.0 - exp(-col * 1.2), smoothstep(0.8, 2.5, mx));
+  return vec4(tm + tr * haze, 1.0 - tr + tr * captured);
 }
 
 void main() {
@@ -266,30 +271,57 @@ export function lens(scene, el, active) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('width', '0'); svg.setAttribute('height', '0'); svg.style.position = 'absolute';
+  // feDisplacementMap samples the nearest pixel, so wherever the lens magnifies, text goes blocky.
+  // A light blur of the displaced result, masked to where the warp is strong, stands in for the
+  // smooth (bilinear) sampling the filter lacks; the far field stays sharp.
   svg.innerHTML = '<filter id="bh-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">'
-    + '<feImage result="map" preserveAspectRatio="none"/><feDisplacementMap in="SourceGraphic" in2="map" xChannelSelector="R" yChannelSelector="G"/></filter>';
+    + '<feImage result="map" preserveAspectRatio="none"/><feImage result="mask" preserveAspectRatio="none"/>'
+    + '<feDisplacementMap in="SourceGraphic" in2="map" xChannelSelector="R" yChannelSelector="G" result="d"/>'
+    + '<feGaussianBlur in="d" stdDeviation="0.8" result="b"/>'
+    + '<feComposite in="b" in2="mask" operator="in" result="bm"/><feComposite in="d" in2="mask" operator="out" result="dm"/>'
+    + '<feComposite in="bm" in2="dm" operator="arithmetic" k2="1" k3="1"/></filter>';
   document.body.append(svg);
-  const img = svg.querySelector('feImage'), disp = svg.querySelector('feDisplacementMap');
+  const [img, maskImg] = svg.querySelectorAll('feImage'), disp = svg.querySelector('feDisplacementMap');
   let built = 0, scale = 0, builtAt = 0;
   // Displacement map: each pixel samples the page a little closer to the hole (point-lens deflection).
   const build = (r0) => {
-    const L = Math.round(r0 * 7), R = L / 2, max = r0 * 0.4, S = Math.ceil(max * 3.4 + 2);
-    const c = document.createElement('canvas'); c.width = c.height = L;
-    const ctx = c.getContext('2d'), id = ctx.createImageData(L, L), px = id.data;
+    const L = Math.round(r0 * 7), R = L / 2, max = r0 * 0.4;
     const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const OX = new Float32Array(L * L), OY = new Float32Array(L * L);
+    let peak = 0;
     for (let y = 0; y < L; y++) for (let x = 0; x < L; x++) {
       const dx = x + 0.5 - R, dy = y + 0.5 - R, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, th = Math.atan2(dy, dx);
       const m = Math.min(max, (0.8 * r0 * r0) / d) * (1 - smooth(0.45 * R, R, d));
       // Lens pull toward the centre, plus a gentle uneven twist (frame dragging). The element turns
       // with the disk, so the twist travels around the hole and things near it ripple as they pass.
       const rad = -m * (1 + 0.25 * Math.sin(3 * th + d / r0)), tan = m * 0.35 * Math.cos(2 * th);
-      const ox = ux * rad - uy * tan, oy = uy * rad + ux * tan;
-      const k = (y * L + x) * 4;
-      px[k] = 128 + (ox / S) * 255; px[k + 1] = 128 + (oy / S) * 255; px[k + 2] = 128; px[k + 3] = 255;
+      const i = y * L + x;
+      OX[i] = ux * rad - uy * tan; OY[i] = uy * rad + ux * tan;
+      peak = Math.max(peak, Math.abs(OX[i]), Math.abs(OY[i]));
+    }
+    // The map holds 8 bits per axis: spend all 255 steps on the range actually used, so each step
+    // is as small as it can be (a coarser step shows up as stair-stepped edges).
+    const S = 2 * peak + 1;
+    const c = document.createElement('canvas'); c.width = c.height = L;
+    const ctx = c.getContext('2d'), id = ctx.createImageData(L, L), px = id.data;
+    for (let i = 0; i < L * L; i++) {
+      const k = i * 4;
+      px[k] = Math.round(127.5 + (OX[i] / S) * 255); px[k + 1] = Math.round(127.5 + (OY[i] / S) * 255); px[k + 2] = 128; px[k + 3] = 255;
     }
     ctx.putImageData(id, 0, 0);
     img.setAttribute('href', c.toDataURL());
-    img.setAttribute('width', L); img.setAttribute('height', L);
+    // Blur mask: low-res is fine (feImage scales it up smoothly); opaque where the warp is strong.
+    const M = 96, mc = document.createElement('canvas'); mc.width = mc.height = M;
+    const mctx = mc.getContext('2d'), mid = mctx.createImageData(M, M);
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
+      const d = Math.hypot((x + 0.5) / M - 0.5, (y + 0.5) / M - 0.5) * L;
+      const k = (y * M + x) * 4;
+      mid.data[k] = mid.data[k + 1] = mid.data[k + 2] = 255;
+      mid.data[k + 3] = 255 * Math.min(1, (0.8 * r0 * r0) / Math.max(d, 1) / max) * (1 - smooth(0.3 * R, 0.8 * R, d));
+    }
+    mctx.putImageData(mid, 0, 0);
+    maskImg.setAttribute('href', mc.toDataURL());
+    for (const e of [img, maskImg]) { e.setAttribute('width', L); e.setAttribute('height', L); }
     el.style.width = el.style.height = `${L}px`;
     built = r0; scale = S; builtAt = performance.now();
   };
