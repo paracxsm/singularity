@@ -29,6 +29,74 @@ const fail = (e) => {
 
 // Section heading on a hairline, with an optional count in mono at the right.
 const sectionTitle = (title, n) => `<h2 class="section-title">${title}${n ? `<span class="count">${n}</span>` : ''}</h2>`;
+// Placeholder shelf: holds a section's space until its data lands.
+const skeleton = () => `<div class="skel" aria-hidden="true"><h2 class="section-title">&nbsp;</h2><div class="shelf">${'<span class="tile"><span class="ph"></span><span class="t1">&nbsp;</span></span>'.repeat(7)}</div></div>`;
+// Stat numbers count up once (ease-out); reduced motion sets them straight away.
+function countUp(key, n) {
+  const el = view.querySelector(`[data-n="${key}"]`);
+  if (!el) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = n.toLocaleString(); return; }
+  const t0 = performance.now();
+  (function step(now) {
+    const k = Math.min(1, (now - t0) / 900), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = Math.round(n * e).toLocaleString();
+    if (k < 1) requestAnimationFrame(step);
+  })(t0);
+}
+const ago = (iso) => {
+  const m = Math.round((Date.now() - new Date(iso)) / 6e4);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+};
+
+// ---------------- Playlists by genre ----------------
+// Spotify has no playlist genres, so each playlist is sorted by its name first ("house sessions"),
+// then by the genres of the artists in it (owned and collaborative playlists only: Spotify hides the
+// tracks of others). Artist genres come from your top artists, then single /artists/{id} lookups
+// (the batch endpoint is gone), capped and cached so this stays a handful of requests.
+const GENRES = [
+  ['Hip-hop', /hip hop|rap|trap|drill|grime|boom bap/], ['R&B and soul', /r&b|rnb|soul|funk/],
+  ['Electronic', /house|techno|edm|electro|dubstep|drum and bass|dnb|trance|garage|dance|bass music|indietronica/],
+  ['Rock', /rock|metal|punk|grunge|emo/], ['Indie', /indie|alternative|shoegaze|dream pop|bedroom|folk/],
+  ['Pop', /pop/], ['Jazz and blues', /jazz|blues/], ['Latin', /latin|reggaeton|bachata|salsa|cumbia/],
+  ['Calm', /ambient|classical|lo-?fi|piano|chill|sleep|focus|study/],
+];
+const genreOf = (text) => GENRES.find(([, re]) => re.test(text))?.[0];
+async function genreShelves() {
+  const cache = store.get('lw.plGenre', {}), artistG = store.get('lw.artistG', {});
+  const top = await Promise.all(['short_term', 'medium_term'].map((r) => sp.api('/me/top/artists', { query: { limit: 50, time_range: r } }).catch(() => null)));
+  for (const a of top.flatMap((x) => x?.items || [])) artistG[a.id] = a.genres || [];
+  const pls = ((await sp.api('/me/playlists', { query: { limit: 50 } }))?.items || []).filter(Boolean);
+  let lookups = 40;
+  const classify = async (p) => {
+    if (cache[p.id] && cache[p.id].snap === p.snapshot_id) return cache[p.id].g;
+    let g = genreOf(p.name.toLowerCase());
+    if (!g && (p.owner?.id === me?.id || p.collaborative)) {
+      const r = await sp.api(`/playlists/${p.id}/items`, { query: { limit: 30 } }).catch(() => null);
+      const ids = {};
+      for (const x of r?.items || []) for (const a of (x.item || x.track)?.artists || []) if (a.id) ids[a.id] = (ids[a.id] || 0) + 1;
+      const ranked = Object.keys(ids).sort((a, b) => ids[b] - ids[a]);
+      for (const id of ranked.filter((id) => !(id in artistG)).slice(0, 3)) {
+        if (lookups-- <= 0) break;
+        artistG[id] = (await sp.api(`/artists/${id}`).catch(() => null))?.genres || [];
+      }
+      const votes = {};
+      for (const id of ranked) for (const x of artistG[id] || []) { const b = genreOf(x); if (b) votes[b] = (votes[b] || 0) + ids[id]; }
+      g = Object.keys(votes).sort((a, b) => votes[b] - votes[a])[0];
+    }
+    cache[p.id] = { snap: p.snapshot_id, g: g || null };
+    return g;
+  };
+  const out = {};
+  for (let i = 0; i < pls.length; i += 4) { // four at a time, to stay clear of rate limits
+    const gs = await Promise.all(pls.slice(i, i + 4).map(classify));
+    gs.forEach((g, k) => { if (g) (out[g] ||= []).push(pls[i + k]); });
+  }
+  store.set('lw.plGenre', cache); store.set('lw.artistG', artistG);
+  // A genre with one playlist doesn't make a shelf: those share one at the end, labelled by genre.
+  const groups = Object.entries(out).sort((a, b) => b[1].length - a[1].length);
+  const big = groups.filter(([, l]) => l.length > 1), rest = groups.filter(([, l]) => l.length === 1).map(([g, [p]]) => ({ ...p, genre: g }));
+  return rest.length ? [...big, [big.length ? 'Other genres' : 'By genre', rest]] : big;
+}
 const brand = () => `<span class="brand"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>singularity</span>`;
 
 // Tape-counter numeral: each digit wheel rolls to its value once, left to right.
@@ -113,6 +181,7 @@ function addScSource(raw) {
 // ---------------- Views ----------------
 let cleanup = [];
 let me = null;
+let homeRecent = null; // Home's recently played: { tracks, at, id }, for the deck's resume and running order
 const LABELS = { playlists: 'Playlists', albums: 'Albums', artists: 'Artists', soundcloud: 'SoundCloud' };
 
 const views = {
@@ -138,20 +207,40 @@ const views = {
 
   async home() {
     if (!sp.signedIn()) return views.welcome();
-    view.innerHTML = `<div class="topbar">${brand()}</div><div class="hero-space"></div>
-      <button class="deck" id="deck" data-act="open"></button>
-      <div id="h-recent"></div><div id="h-mixes"></div><div id="h-artists"></div><div id="h-tracks"></div><div id="h-sc"></div>`;
-    const shelf = (sel, title, html, n) => { const el = $(sel); if (el && html) el.innerHTML = `${sectionTitle(title, n)}<div class="shelf stagger">${html}</div>`; };
+    const h = new Date().getHours();
+    const part = h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    const name = (me?.display_name || '').split(' ')[0];
+    homeRecent = null;
+    view.innerHTML = `<div class="topbar">${brand()}</div>
+      <section class="station">
+        <div class="station-copy">
+          <h1>${part}${name ? `, <span class="dim">${esc(name)}</span>` : ''}</h1>
+          <dl class="stats" id="stats"><div><dt>Liked songs</dt><dd data-n="liked">–</dd></div><div><dt>Playlists</dt><dd data-n="pl">–</dd></div><div><dt>Played today</dt><dd data-n="today">–</dd></div></dl>
+        </div>
+      </section>
+      <div class="deck" id="deck"></div>
+      <div id="h-recent">${skeleton()}</div><div id="h-mixes">${skeleton()}</div><div id="h-artists"></div><div id="h-tracks"></div><div id="h-sc"></div><div id="h-genres"></div>`;
+    paintDeck();
+    // Sections keep their place while loading (skeletons), so nothing jumps when a slow one lands.
+    const shelf = (sel, title, html, n) => { const el = $(sel); if (el) el.innerHTML = html ? `${sectionTitle(title, n)}<div class="shelf stagger">${html}</div>` : ''; };
     const tasks = [
-      sp.api('/me/player/recently-played', { query: { limit: 30 } }).then((r) => {
-        const seen = new Set();
-        const tracks = (r?.items || []).map((x) => sp.track(x.track)).filter((t) => t && !seen.has(t.uri) && seen.add(t.uri));
+      sp.api('/me/player/recently-played', { query: { limit: 50 } }).then((r) => {
+        const items = r?.items || [];
+        const day = new Date(); day.setHours(0, 0, 0, 0);
+        countUp('today', items.filter((x) => new Date(x.played_at) >= day).length);
+        const seen = new Set(), tracks = [], at = [];
+        for (const x of items) { const t = sp.track(x.track); if (t && !seen.has(t.uri)) { seen.add(t.uri); tracks.push(t); at.push(x.played_at); } }
         const id = 'l' + listSeq++;
         lists.set(id, { tracks, play: (i) => player.playSpotify({ uris: tracks.map((t) => t.uri), offset: { position: i } }) });
+        homeRecent = { tracks, at, id };
+        paintDeck();
         shelf('#h-recent', 'Recently played', tracks.map((t, i) => tileBtn(`data-list="${id}" data-i="${i}"`, t.art, t.title, t.artist)).join(''), tracks.length);
       }),
-      sp.api('/me/playlists', { query: { limit: 12 } }).then((r) =>
-        shelf('#h-mixes', 'Your playlists', (r?.items || []).filter(Boolean).map((p) => tile(`#/playlist/${p.id}`, sp.imageOf(p.images), p.name, p.owner?.display_name)).join(''), r?.total)),
+      sp.api('/me/playlists', { query: { limit: 12 } }).then((r) => {
+        countUp('pl', r?.total ?? 0);
+        shelf('#h-mixes', 'Your playlists', (r?.items || []).filter(Boolean).map((p) => tile(`#/playlist/${p.id}`, sp.imageOf(p.images), p.name, p.owner?.display_name)).join(''), r?.total);
+      }),
+      sp.api('/me/tracks', { query: { limit: 1 } }).then((r) => countUp('liked', r?.total ?? 0)),
       sp.api('/me/top/artists', { query: { limit: 12, time_range: 'short_term' } }).then((r) =>
         shelf('#h-artists', 'On repeat lately', (r?.items || []).map((a) => tileBtn(`data-play-context="${esc(a.uri)}"`, sp.imageOf(a.images), a.name, '', true)).join(''))),
       sp.api('/me/top/tracks', { query: { limit: 20, time_range: 'medium_term' } }).then((r) => {
@@ -163,7 +252,15 @@ const views = {
     ];
     const sources = scSources();
     if (sources.length) shelf('#h-sc', 'SoundCloud', sources.map((s, i) => tile(`#/sc/${i}`, '', s.title, 'SoundCloud')).join(''), sources.length);
-    for (const r of await Promise.allSettled(tasks)) if (r.status === 'rejected') fail(r.reason);
+    const settled = await Promise.allSettled(tasks);
+    for (const r of settled) if (r.status === 'rejected') fail(r.reason);
+    for (const sel of ['#h-recent', '#h-mixes']) if ($(sel)?.querySelector('.skel')) $(sel).innerHTML = '';
+    // Genre shelves come last and never block the page; failures just leave them out.
+    genreShelves().then((groups) => {
+      const el = $('#h-genres');
+      if (!el || !groups.length) return;
+      el.innerHTML = groups.map(([g, pls]) => `${sectionTitle(g, pls.length)}<div class="shelf stagger">${pls.map((p) => tile(`#/playlist/${p.id}`, sp.imageOf(p.images), p.name, p.genre || p.owner?.display_name)).join('')}</div>`).join('');
+    }).catch((e) => console.warn('Genre shelves skipped:', e));
   },
 
   async search() {
@@ -586,18 +683,32 @@ function paint() {
   $('.scrub', np).setAttribute('aria-valuemax', Math.round(t.durationMs / 1000));
   markPlaying();
 }
-// Home's deck panel: what is playing on any of your devices
+// Home's deck: what is playing on any of your devices, or the last thing you played, ready to resume.
 function paintDeck() {
   const deck = $('#deck');
   if (!deck) return;
-  const t = state.track;
-  deck.disabled = !t;
-  const where = state.source === 'soundcloud' ? 'SoundCloud' : state.device ? (state.device.name === 'This device' ? 'This device' : state.device.name) : 'Spotify';
-  deck.innerHTML = t
-    ? `<span class="orbit ${state.playing ? 'on' : ''}">${img(t.art)}</span><span class="deck-wrap"><span class="d-label"><span class="led ${state.playing ? 'on' : ''}"></span>${state.playing ? 'Playing on' : 'Paused on'} ${esc(where)}</span>
-       <span class="d-title" style="display:block">${esc(t.title)}</span><span class="d-sub" style="display:block">${esc(t.artist)}</span></span>`
-    : `<span class="ph">${icon('library')}</span><span class="deck-wrap"><span class="d-label"><span class="led"></span>Idle</span>
-       <span class="d-title" style="display:block">Nothing playing</span><span class="d-sub" style="display:block">Pick a song below, or start one on any device</span></span>`;
+  const t = state.track, rec = homeRecent;
+  const where = state.source === 'soundcloud' ? 'SoundCloud' : state.device ? (state.device.name === 'This device' ? 'this device' : state.device.name) : 'Spotify';
+  const last = !t && rec?.tracks[0];
+  const shown = t || last;
+  const order = (rec?.tracks || []).map((x, i) => [x, i]).filter(([x]) => x.uri !== shown?.uri).slice(0, 3);
+  deck.classList.toggle('is-playing', !!t && state.playing);
+  deck.innerHTML = shown ? `
+    <div class="deck-main">
+      ${t ? `<button class="deck-art orbit ${state.playing ? 'on' : ''}" data-act="open" aria-label="Open Now Playing">${img(t.art)}</button>`
+          : `<span class="deck-art">${img(last.art)}</span>`}
+      <div class="deck-wrap">
+        <span class="d-label"><span class="led ${t && state.playing ? 'on' : ''}"></span>${t ? `${state.playing ? 'Playing on' : 'Paused on'} ${esc(where)}` : `Last played ${esc(ago(rec.at[0]))}`}</span>
+        <span class="d-title">${esc(shown.title)}</span><span class="d-sub">${esc(shown.artist)}</span>
+        ${t ? '<span class="deck-bar" aria-hidden="true"><span></span></span>' : ''}
+      </div>
+      ${t ? `<button class="deck-play" data-act="toggle" aria-label="${state.playing ? 'Pause' : 'Play'}">${icon(state.playing ? 'pause' : 'play')}</button>`
+          : `<button class="deck-play" data-list="${rec.id}" data-i="0" aria-label="Play ${esc(last.title)}">${icon('play')}</button>`}
+    </div>
+    ${order.length ? `<ol class="order">${order.map(([x, i], k) => `<li><button class="order-row" data-list="${rec.id}" data-i="${i}">
+      <span class="o-n">${String(k + 1).padStart(2, '0')}</span><span class="o-t"><span class="t1">${esc(x.title)}</span><span class="t2">${esc(x.artist)}</span></span><span class="o-d">${time(x.durationMs)}</span></button></li>`).join('')}</ol>` : ''}`
+    : `<div class="deck-main"><span class="deck-art">${img('')}</span><div class="deck-wrap"><span class="d-label"><span class="led"></span>Idle</span>
+       <span class="d-title">Nothing playing</span><span class="d-sub">Pick a song below, or start one on any device</span></div></div>`;
 }
 function markPlaying() {
   const uri = state.track?.uri;
@@ -614,6 +725,8 @@ function paintProgress() {
   const pos = d != null ? d * dur : position();
   const r = Math.min(1, pos / dur);
   $('.mini-progress span').style.transform = `scaleX(${r})`;
+  const db = $('#deck .deck-bar span');
+  if (db) db.style.transform = `scaleX(${r})`;
   if (!np.classList.contains('open')) return;
   $('.scrub-fill', np).style.transform = `scaleX(${r})`;
   $('.scrub-head', np).style.left = `${r * 100}%`;
@@ -662,7 +775,7 @@ function kinetic(el, delay) {
   el.style.setProperty('--k0', `${delay}ms`);
 }
 // Sections rise in as they scroll into view; ones arriving together go one after another.
-const REVEAL = '.section-title, .shelf, .group, .deck, .hero, .counter-big, .seg, .welcome > p, .welcome > .btn-row, .welcome > .facts, .setup';
+const REVEAL = '.section-title, .shelf, .group, .station, .deck, .hero, .counter-big, .seg, .welcome > p, .welcome > .btn-row, .welcome > .facts, .setup';
 const revealIO = new IntersectionObserver((entries) => {
   entries.filter((e) => e.isIntersecting).forEach((e, i) => {
     e.target.style.setProperty('--rd', `${i * 70}ms`);
@@ -693,6 +806,30 @@ const space = mount($('#space'), { clear: true, pixels: 1.2e6, tilt: true, incl:
 const npHole = mount($('#np-bh'), { center: [0.28, 0.5], size: 0.2, incl: 0.12, bg: [17, 17, 22], pixels: 6e4, active: () => np.classList.contains('open') });
 if (space) {
   lens(space, $('#lens'), onHome);
+  // Cursor warp: a small light trails the pointer and bends toward the hole, stretching as it nears
+  // and fading where the shadow would swallow it. The system cursor stays. Fine pointers only.
+  if (matchMedia('(pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const dot = document.createElement('div');
+    dot.className = 'cursor'; dot.setAttribute('aria-hidden', 'true'); document.body.append(dot);
+    let mx = 0, my = 0, x = 0, y = 0, raf = 0;
+    const step = () => {
+      const h = space.hole(), dx = h.x - mx, dy = h.y - my, d = Math.hypot(dx, dy) || 1;
+      const pull = Math.min(d * 0.3, (h.r * h.r * 0.6) / d);
+      const tx = mx + (dx / d) * pull, ty = my + (dy / d) * pull;
+      x += (tx - x) * 0.22; y += (ty - y) * 0.22;
+      const st = 1 + Math.min(1.2, pull / 40);
+      dot.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${Math.atan2(dy, dx).toFixed(3)}rad) scale(${st.toFixed(2)}, ${(1 / Math.sqrt(st)).toFixed(2)})`;
+      dot.style.opacity = Math.min(1, Math.max(0, (d - h.r * 0.9) / (h.r * 0.8))).toFixed(2);
+      raf = Math.abs(tx - x) + Math.abs(ty - y) > 0.2 ? requestAnimationFrame(step) : 0;
+    };
+    addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      if (!dot.classList.contains('on')) { x = e.clientX; y = e.clientY; dot.classList.add('on'); }
+      mx = e.clientX; my = e.clientY;
+      if (!raf) raf = requestAnimationFrame(step);
+    }, { passive: true });
+    document.documentElement.addEventListener('mouseleave', () => dot.classList.remove('on'));
+  }
   const drift = () => {
     $('#space').style.transform = `translateY(${(-0.55 * scrollY).toFixed(1)}px)`;
   };

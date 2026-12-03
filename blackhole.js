@@ -16,6 +16,7 @@ uniform float dist;   // camera distance, Schwarzschild radii (30 at rest; large
 uniform float fade;
 uniform vec3 bg;
 uniform float clear;  // 1: transparent background, so the page shows behind the hole
+uniform vec2 jit;     // sub-pixel jitter, a new offset each frame; the frames are averaged (see draw)
 
 const float RIN = 3.0;    // innermost stable orbit
 const float ROUT = 15.0;
@@ -125,19 +126,20 @@ vec4 trace(vec2 uv) {
 }
 
 void main() {
-  vec2 uv = (gl_FragCoord.xy - ctr) / res.y;
+  vec2 uv = (gl_FragCoord.xy + jit - ctr) / res.y;
   float cr = cos(roll), sr = sin(roll);
   mat2 rot = mat2(cr, sr, -sr, cr);
   uv = rot * uv;
-  // The photon ring and the lensed inner disk are thinner than a pixel: take 4 rays there.
-  // One loop around a single trace() call: the shader compiler inlines every call site, so four
-  // separate calls made Windows (ANGLE/D3D) take seconds to compile.
+  // The photon ring and the lensed inner disk are thinner than a pixel: take 2 rays there (the
+  // jittered frames averaged in draw() add more over time). One loop around a single trace() call:
+  // the shader compiler inlines every call site, so separate calls made Windows (ANGLE/D3D) take
+  // seconds to compile.
   float ring = size * 30.0 / dist, q = 0.25 / res.y;
-  float n = abs(length(uv) - ring) < ring * 0.45 ? 4.0 : 1.0;
+  float n = abs(length(uv) - ring) < ring * 0.45 ? 2.0 : 1.0;
   vec4 c = vec4(0.0);
-  for (int k = 0; k < 4; k++) {
+  for (int k = 0; k < 2; k++) {
     if (float(k) >= n) break;
-    vec2 o = k == 0 ? vec2(-1.0, -3.0) : k == 1 ? vec2(3.0, -1.0) : k == 2 ? vec2(-3.0, 1.0) : vec2(1.0, 3.0); // rotated grid
+    vec2 o = k == 0 ? vec2(-1.0, -1.0) : vec2(1.0, 1.0);
     c += trace(uv + rot * o * q * step(2.0, n));
   }
   c /= n;
@@ -172,7 +174,7 @@ function frame(now) {
     // Adaptive quality: if this GPU can't keep ~25 fps, render fewer pixels; recover when it can.
     s.ema = s.ema * 0.95 + dt * 50;
     if (now - s.qAt > 1500 && (s.ema > 45 || (s.ema < 36 && s.q < 1))) { s.q = Math.max(0.35, Math.min(1, s.q * (s.ema > 45 ? 0.8 : 1.1))); s.qAt = now; }
-    if (fit(s) || moving || s.dirty) draw(s);
+    if (fit(s) || moving || s.dirty) draw(s, moving);
   }
 }
 
@@ -188,18 +190,40 @@ function fit(s) {
   return true;
 }
 
-function draw(s) {
+// Halton sequence: well-spread sub-pixel offsets for the jitter.
+const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
+
+// Each frame is ray-traced into a texture at a sub-pixel offset and blended into what is there, so
+// detail finer than a pixel (photon ring, edge-on disk) averages out instead of crawling as grain.
+// Anything that moves the picture (glide, fly-in, tilt) raises the blend so nothing smears.
+function draw(s, moving) {
   const { gl, u, canvas, o } = s;
   const W = canvas.width, H = canvas.height;
   if (!W || !H) return;
   const c = s.c || val(o.center);
+  if (s.tw !== W || s.th !== H) {
+    gl.bindTexture(gl.TEXTURE_2D, s.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    s.tw = W; s.th = H; s.fresh = true;
+  }
+  const f = s.fly0 == null ? 1 : Math.min(1, (performance.now() - s.fly0) / FLY);
+  const shift = s.lc ? Math.hypot((c[0] - s.lc[0]) * W, (c[1] - s.lc[1]) * H) + Math.hypot(s.px - s.lpx, s.py - s.lpy) * W * 0.25 + Math.abs((s.sz || 0) - s.lsz) * H * 2 : 0;
+  s.lc = c; s.lpx = s.px; s.lpy = s.py; s.lsz = s.sz || 0;
+  const a = s.fresh || !moving || f < 1 ? 1 : Math.min(1, 0.22 + shift * 0.6);
+  s.fresh = false;
+  const k = (s.fi = (s.fi || 0) % 16 + 1);
+  gl.useProgram(s.prog);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, s.fb);
   gl.viewport(0, 0, W, H);
+  gl.uniform2f(u.jit, a < 1 ? halton(k, 2) - 0.5 : 0, a < 1 ? halton(k, 3) - 0.5 : 0);
+  gl.enable(gl.BLEND);
+  gl.blendColor(0, 0, 0, a);
+  gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
   gl.uniform2f(u.res, W, H);
   gl.uniform2f(u.ctr, c[0] * W, (1 - c[1]) * H);
   gl.uniform1f(u.T, s.T);
   gl.uniform1f(u.size, s.sz || val(o.size));
   // Fly-in: the camera starts far out and off to the side, then swings in and lands (expo-out).
-  const f = s.fly0 == null ? 1 : Math.min(1, (performance.now() - s.fly0) / FLY);
   const e = f >= 1 ? 1 : 1 - Math.pow(2, -10 * f), away = 1 - e;
   gl.uniform1f(u.dist, 30 + 210 * away);
   gl.uniform1f(u.azim, -1.3 * away + s.px * 0.16);
@@ -209,6 +233,12 @@ function draw(s) {
   gl.uniform3f(u.bg, o.bg[0] / 255, o.bg[1] / 255, o.bg[2] / 255);
   gl.uniform1f(u.clear, o.clear ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  // Copy the averaged picture to the screen.
+  gl.disable(gl.BLEND);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.useProgram(s.blit);
+  gl.uniform2f(s.ub, W, H);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
   s.dirty = false;
 }
 
@@ -217,10 +247,16 @@ export function mount(canvas, opts = {}) {
   const gl = canvas.getContext('webgl', { alpha: !!opts.clear, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: 'high-performance' });
   if (!gl) { canvas.hidden = true; return null; }
   const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
-  const prog = gl.createProgram();
-  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT));
-  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
-  gl.linkProgram(prog);
+  const link = (frag) => {
+    const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, VERT));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, frag));
+    gl.bindAttribLocation(p, 0, 'p');
+    gl.linkProgram(p);
+    return p;
+  };
+  const prog = link(FRAG);
+  const blit = link('precision mediump float; uniform sampler2D t; uniform vec2 res; void main() { gl_FragColor = texture2D(t, gl_FragCoord.xy / res); }');
   // The ray tracer takes a while to compile. Where the browser can, it compiles in the background
   // and the page keeps going; the hole appears (and flies in) once it is ready.
   const par = gl.getExtension('KHR_parallel_shader_compile');
@@ -229,11 +265,21 @@ export function mount(canvas, opts = {}) {
     if (par && !gl.getProgramParameter(prog, par.COMPLETION_STATUS_KHR)) return false;
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(prog)); canvas.hidden = true; scenes.delete(s); return false; }
     gl.useProgram(prog);
+    s.prog = prog; s.blit = blit; s.ub = gl.getUniformLocation(blit, 'res');
+    s.tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, s.tex);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    s.fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, s.fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, s.tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    s.tw = 1; s.th = 1;
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ['res', 'ctr', 'T', 'size', 'roll', 'incl', 'azim', 'dist', 'fade', 'bg', 'clear']) u[n] = gl.getUniformLocation(prog, n);
+    for (const n of ['res', 'ctr', 'T', 'size', 'roll', 'incl', 'azim', 'dist', 'fade', 'bg', 'clear', 'jit']) u[n] = gl.getUniformLocation(prog, n);
     if (s.fly0 != null) s.fly0 = performance.now(); // a fly-in asked for while compiling starts now
     s.ready = null;
     return true;
@@ -282,19 +328,19 @@ export function lens(scene, el, active) {
     + '<feComposite in="bm" in2="dm" operator="arithmetic" k2="1" k3="1"/></filter>';
   document.body.append(svg);
   const [img, maskImg] = svg.querySelectorAll('feImage'), disp = svg.querySelector('feDisplacementMap');
-  let built = 0, scale = 0, builtAt = 0;
+  let built = 0, builtAt = 0, at = '';
   // Displacement map: each pixel samples the page a little closer to the hole (point-lens deflection).
   const build = (r0) => {
-    const L = Math.round(r0 * 7), R = L / 2, max = r0 * 0.4;
+    const L = Math.round(r0 * 5), R = L / 2, max = r0 * 0.28;
     const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     const OX = new Float32Array(L * L), OY = new Float32Array(L * L);
     let peak = 0;
     for (let y = 0; y < L; y++) for (let x = 0; x < L; x++) {
       const dx = x + 0.5 - R, dy = y + 0.5 - R, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, th = Math.atan2(dy, dx);
       const m = Math.min(max, (0.8 * r0 * r0) / d) * (1 - smooth(0.45 * R, R, d));
-      // Lens pull toward the centre, plus a gentle uneven twist (frame dragging). The element turns
-      // with the disk, so the twist travels around the hole and things near it ripple as they pass.
-      const rad = -m * (1 + 0.25 * Math.sin(3 * th + d / r0)), tan = m * 0.35 * Math.cos(2 * th);
+      // Lens pull toward the centre, plus a slight uneven twist (frame dragging). Kept gentle: a
+      // stronger twist sheared album art and panel edges into torn shapes.
+      const rad = -m * (1 + 0.1 * Math.sin(3 * th + d / r0)), tan = m * 0.12 * Math.cos(2 * th);
       const i = y * L + x;
       OX[i] = ux * rad - uy * tan; OY[i] = uy * rad + ux * tan;
       peak = Math.max(peak, Math.abs(OX[i]), Math.abs(OY[i]));
@@ -323,7 +369,8 @@ export function lens(scene, el, active) {
     maskImg.setAttribute('href', mc.toDataURL());
     for (const e of [img, maskImg]) { e.setAttribute('width', L); e.setAttribute('height', L); }
     el.style.width = el.style.height = `${L}px`;
-    built = r0; scale = S; builtAt = performance.now();
+    disp.setAttribute('scale', S.toFixed(1));
+    built = r0; builtAt = performance.now();
   };
   el.style.backdropFilter = 'url(#bh-lens)';
   (function tick() {
@@ -334,9 +381,10 @@ export function lens(scene, el, active) {
     const h = scene.hole();
     if (!h.r) return;
     if (Math.abs(h.r - built) > Math.max(2, built * 0.08) && performance.now() - builtAt > 250) build(h.r);
-    const L = parseFloat(el.style.width), t = scene.phase();
-    // Turns with the disk and breathes a little, so the warp is alive rather than a fixed bend.
-    el.style.transform = `translate(${(h.x - L / 2).toFixed(1)}px, ${(h.y - L / 2).toFixed(1)}px) rotate(${(t * 0.3).toFixed(3)}rad)`;
-    disp.setAttribute('scale', (scale * (1 + 0.12 * Math.sin(t * 0.8))).toFixed(1));
+    // Static unless the hole moves: every change re-runs the filter over the backdrop, and running
+    // it each frame (to turn and breathe the warp) made the whole page slow.
+    const L = parseFloat(el.style.width);
+    const next = `translate(${Math.round(h.x - L / 2)}px, ${Math.round(h.y - L / 2)}px)`;
+    if (next !== at) el.style.transform = at = next;
   })();
 }
