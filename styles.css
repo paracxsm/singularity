@@ -59,14 +59,18 @@ a { color: inherit; text-decoration: none; }
 .topbar { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 12px; }
 .topbar .spacer { flex: 1; }
 
-/* Brand: the black hole icon + lowercase wordmark */
+/* Brand: the logo mark + lowercase wordmark */
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text1); font-weight: 500; font-size: 17px; letter-spacing: -0.02em; }
-.brand img { width: 32px; height: 32px; border-radius: 8px; }
+.brand .logo { width: 30px; height: 30px; flex: none; }
 
 /* ---------- Type ---------- */
 h1, h2, h3 { font-family: var(--sans); font-weight: 500; margin: 0; text-wrap: balance; }
 .page-title { font-size: clamp(30px, 5.5vw, 40px); line-height: 1.08; letter-spacing: -0.035em; margin: 8px 0 24px; }
-.section-title { font-size: 18px; letter-spacing: -0.02em; margin: 40px 0 12px; display: flex; align-items: baseline; gap: 10px; }
+/* Sections sit on a hairline; a mono count at the right says how much is there */
+.section-title { font-size: 18px; letter-spacing: -0.02em; margin: 40px 0 14px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; align-items: baseline; gap: 10px; }
+.section-title .count { margin-left: auto; font: 400 12px var(--mono); color: var(--text3); font-variant-numeric: tabular-nums; }
+/* Two-tone headlines: the second half steps back */
+.dim { color: var(--text3); }
 .hint { color: var(--text3); font-size: 14px; max-width: 48ch; }
 
 /* ---------- Black hole (blackhole.js draws it) ----------
@@ -87,7 +91,7 @@ body:not([data-view="home"]) .space { z-index: 0; opacity: 0.75; } /* other page
   box-shadow: 0 0 0 1px var(--line) inset; transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--ease-out); }
 .chip:active { transform: scale(0.97); }
 @media (hover: hover) and (pointer: fine) { .chip:hover { background: var(--surface2); color: var(--text1); } }
-.empty-state { display: grid; gap: 12px; padding: 48px 0 24px; max-width: 460px; }
+.empty-state { display: grid; gap: 12px; padding: 48px 0 24px; max-width: 580px; }
 .empty-state h2 { font-size: clamp(24px, 4vw, 32px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; margin: 0; }
 .empty-state p { color: var(--text2); margin: 0 0 8px; }
 .row.waiting .t1 { color: var(--text2); }
@@ -103,8 +107,8 @@ body:not([data-view="home"]) .space { z-index: 0; opacity: 0.75; } /* other page
 .kw > span { display: inline-block; animation: word-up 1000ms cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: calc(var(--k0, 0ms) + var(--i) * 80ms); }
 @keyframes word-up { from { transform: translateY(110%); } }
 /* Sections rise in as they scroll into view */
-.reveal { opacity: 0; transform: translateY(20px); transition: opacity 700ms ease, transform 1000ms cubic-bezier(0.16, 1, 0.3, 1); }
-.reveal.in { opacity: 1; transform: none; transition-delay: calc(var(--base, 0ms) + var(--rd, 0ms)); }
+.reveal { opacity: 0; transform: translateY(20px); filter: blur(6px); transition: opacity 700ms ease, transform 1000ms cubic-bezier(0.16, 1, 0.3, 1), filter 700ms ease; }
+.reveal.in { opacity: 1; transform: none; filter: none; transition-delay: calc(var(--base, 0ms) + var(--rd, 0ms)); }
 .welcome { --base: 1100ms; } /* after the headline has rolled up */
 
 /* ---------- Dot: marks whatever is active ---------- */
@@ -249,6 +253,12 @@ body:not([data-view="home"]) .space { z-index: 0; opacity: 0.75; } /* other page
 .welcome { display: flex; flex-direction: column; gap: 16px; max-width: 640px; }
 .welcome h1 { font-size: clamp(32px, 6.5vw, 56px); line-height: 1.04; letter-spacing: -0.04em; }
 .welcome p { color: var(--text2); max-width: 42ch; margin: 0 0 8px; font-size: 16px; }
+/* Facts: a hairline grid, the lines are the layout */
+.facts { display: grid; gap: 1px; margin: 16px 0 0; background: var(--line); border-radius: var(--r-lg); overflow: hidden; box-shadow: 0 0 0 1px var(--line) inset; }
+.facts > div { background: var(--surface1); padding: 14px 16px; }
+.facts dt { font-size: 13px; font-weight: 500; }
+.facts dd { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--text3); }
+@media (min-width: 720px) { .facts { grid-template-columns: repeat(3, 1fr); } }
 .setup { background: var(--surface1); border-radius: var(--r-lg); padding: 16px; box-shadow: 0 0 0 1px var(--line) inset; font-size: 13px; color: var(--text2); }
 .setup code { font-family: var(--mono); color: var(--text1); background: var(--surface3); padding: 1px 6px; border-radius: 4px; font-size: 12px; word-break: break-all; }
 
@@ -259,11 +269,16 @@ body:not([data-view="home"]) .space { z-index: 0; opacity: 0.75; } /* other page
 .tabs a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   font-size: 11px; font-weight: 500; color: var(--text3); transition: color 200ms ease; }
 .tabs a[aria-current="page"] { color: var(--text1); }
-.tabs-led { position: absolute; top: 6px; left: 0; width: calc(100% / 3); height: 3px; pointer-events: none; transition: transform 320ms var(--ease-drawer); }
-.tabs-led::after { content: ""; position: absolute; left: 50%; width: 16px; margin-left: -8px; height: 3px; border-radius: 3px; background: var(--accent); }
+.tabs a { z-index: 1; }
+/* Sliding pill behind the active tab, with an amber tick on its top edge */
+.tabs-led { position: absolute; top: 6px; left: 0; width: calc(100% / 3); height: calc(var(--dock) - var(--safe-b) - 12px); pointer-events: none; transition: transform 380ms var(--ease-drawer); }
+.tabs-led::before { content: ""; position: absolute; inset: 0 8px; border-radius: var(--r-md); background: var(--surface2); box-shadow: 0 0 0 1px var(--line) inset; }
+.tabs-led::after { content: ""; position: absolute; top: 0; left: 50%; width: 14px; margin-left: -7px; height: 2px; border-radius: 0 0 2px 2px; background: var(--accent); }
 @media (min-width: 720px) {
   .tabs { left: 50%; right: auto; bottom: calc(var(--safe-b) + 16px); transform: translateX(-50%); width: 360px; height: 60px; padding: 0;
     border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgba(0, 0, 0, 0.5); }
+  .tabs-led { height: 48px; }
+  .tabs-led::before { inset: 0 6px; }
   :root { --dock: calc(var(--safe-b) + 76px); }
 }
 

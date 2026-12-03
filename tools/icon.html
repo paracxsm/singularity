@@ -1,10 +1,17 @@
 <!doctype html>
-<!-- Renders the app icon from the same black hole as the app. Screenshot #c at 1024px, then
-     scale down to icons/icon-{180,192,512}.png and ios/.../icon-1024.png. -->
+<!-- App icon: the logo mark from index.html on the app background. Open with ?size=N and screenshot
+     the N x N page for icons/icon-{180,192,512}.png and ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png.
+     Full-bleed square: the OS rounds the corners, and the mark sits inside the maskable safe zone. -->
 <meta charset="utf-8">
-<style>html, body { margin: 0; background: #08080B; } canvas { width: 1024px; height: 1024px; display: block; }</style>
-<canvas id="c"></canvas>
-<script type="module">
-  import { mount } from '../blackhole.js';
-  mount(document.getElementById('c'), { center: [0.5, 0.5], size: 0.15, roll: -0.12, incl: 0.1, pixels: 1024 * 1024 });
+<style>html, body { margin: 0; background: #08080B; } svg { display: block; }</style>
+<svg id="c" viewBox="0 0 64 64">
+  <defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0">
+    <stop offset="0" stop-color="#FFF1D6"/><stop offset="0.35" stop-color="#FFCD78"/><stop offset="0.7" stop-color="#FF8A34"/><stop offset="1" stop-color="#BE4016" stop-opacity="0.45"/>
+  </linearGradient></defs>
+  <rect width="64" height="64" fill="#08080B"/>
+  <circle cx="32" cy="32" r="17" fill="none" stroke="url(#g)" stroke-width="7"/>
+</svg>
+<script>
+  const n = +new URLSearchParams(location.search).get('size') || 1024;
+  const c = document.getElementById('c'); c.setAttribute('width', n); c.setAttribute('height', n);
 </script>

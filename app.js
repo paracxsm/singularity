@@ -27,7 +27,9 @@ const fail = (e) => {
   if (e?.openSpotify && player.isIOS) setTimeout(() => { location.href = 'spotify:'; }, 600);
 };
 
-const brand = () => `<span class="brand"><img src="icons/icon-192.png" alt="">singularity</span>`;
+// Section heading on a hairline, with an optional count in mono at the right.
+const sectionTitle = (title, n) => `<h2 class="section-title">${title}${n ? `<span class="count">${n}</span>` : ''}</h2>`;
+const brand = () => `<span class="brand"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>singularity</span>`;
 
 // Tape-counter numeral: each digit wheel rolls to its value once, left to right.
 // Leading zeros are dimmed so the real number reads first, like a tape deck's counter.
@@ -118,12 +120,17 @@ const views = {
     const ok = sp.configured();
     view.innerHTML = `<div class="topbar">${brand()}</div><div class="hero-space"></div>
     <section class="welcome">
-      <h1>Spotify and SoundCloud, pulled into one</h1>
+      <h1>Spotify and SoundCloud, <span class="dim">pulled into one</span></h1>
       <p>Your whole library on your Mac, PC and iPhone. Start a song on one and move it to another.</p>
       <div class="btn-row">
         <button class="btn primary" data-act="login" ${ok ? '' : 'disabled style="opacity:.4"'}>Connect Spotify</button>
         <a class="btn" href="#/library/soundcloud">${icon('cloud')} Add SoundCloud</a>
       </div>
+      <dl class="facts">
+        <div><dt>Spotify</dt><dd>Playlists, liked songs and albums, played through Spotify Connect</dd></div>
+        <div><dt>SoundCloud</dt><dd>Likes, sets or any track link, saved on each device</dd></div>
+        <div><dt>Mac, PC, iPhone</dt><dd>Start a song on one, pick it up on another</dd></div>
+      </dl>
       ${ok ? '' : `<div class="setup">Add your Spotify Client ID to <code>config.js</code>. Register this redirect URI on the Spotify dashboard: <code>${esc(sp.redirectUri())}</code></div>`}
     </section>
     ${scSources().length ? `<h2 class="section-title">SoundCloud</h2><div class="shelf">${scSources().map((s, i) => tile(`#/sc/${i}`, '', s.title, 'SoundCloud')).join('')}</div>` : ''}`;
@@ -134,28 +141,28 @@ const views = {
     view.innerHTML = `<div class="topbar">${brand()}</div><div class="hero-space"></div>
       <button class="deck" id="deck" data-act="open"></button>
       <div id="h-recent"></div><div id="h-mixes"></div><div id="h-artists"></div><div id="h-tracks"></div><div id="h-sc"></div>`;
-    const shelf = (sel, title, html) => { const el = $(sel); if (el && html) el.innerHTML = `<h2 class="section-title">${title}</h2><div class="shelf stagger">${html}</div>`; };
+    const shelf = (sel, title, html, n) => { const el = $(sel); if (el && html) el.innerHTML = `${sectionTitle(title, n)}<div class="shelf stagger">${html}</div>`; };
     const tasks = [
       sp.api('/me/player/recently-played', { query: { limit: 30 } }).then((r) => {
         const seen = new Set();
         const tracks = (r?.items || []).map((x) => sp.track(x.track)).filter((t) => t && !seen.has(t.uri) && seen.add(t.uri));
         const id = 'l' + listSeq++;
         lists.set(id, { tracks, play: (i) => player.playSpotify({ uris: tracks.map((t) => t.uri), offset: { position: i } }) });
-        shelf('#h-recent', 'Recently played', tracks.map((t, i) => tileBtn(`data-list="${id}" data-i="${i}"`, t.art, t.title, t.artist)).join(''));
+        shelf('#h-recent', 'Recently played', tracks.map((t, i) => tileBtn(`data-list="${id}" data-i="${i}"`, t.art, t.title, t.artist)).join(''), tracks.length);
       }),
       sp.api('/me/playlists', { query: { limit: 12 } }).then((r) =>
-        shelf('#h-mixes', 'Your playlists', (r?.items || []).filter(Boolean).map((p) => tile(`#/playlist/${p.id}`, sp.imageOf(p.images), p.name, p.owner?.display_name)).join(''))),
+        shelf('#h-mixes', 'Your playlists', (r?.items || []).filter(Boolean).map((p) => tile(`#/playlist/${p.id}`, sp.imageOf(p.images), p.name, p.owner?.display_name)).join(''), r?.total)),
       sp.api('/me/top/artists', { query: { limit: 12, time_range: 'short_term' } }).then((r) =>
         shelf('#h-artists', 'On repeat lately', (r?.items || []).map((a) => tileBtn(`data-play-context="${esc(a.uri)}"`, sp.imageOf(a.images), a.name, '', true)).join(''))),
       sp.api('/me/top/tracks', { query: { limit: 20, time_range: 'medium_term' } }).then((r) => {
         const tracks = (r?.items || []).map(sp.track).filter(Boolean);
         if (!tracks.length) return;
         const rows = trackRows(tracks.slice(0, 8), (i) => player.playSpotify({ uris: tracks.map((t) => t.uri), offset: { position: i } }));
-        $('#h-tracks').innerHTML = `<h2 class="section-title">Your top songs</h2><div class="group stagger">${rows.html}</div>`;
+        $('#h-tracks').innerHTML = `${sectionTitle('Your top songs')}<div class="group stagger">${rows.html}</div>`;
       }),
     ];
     const sources = scSources();
-    if (sources.length) shelf('#h-sc', 'SoundCloud', sources.map((s, i) => tile(`#/sc/${i}`, '', s.title, 'SoundCloud')).join(''));
+    if (sources.length) shelf('#h-sc', 'SoundCloud', sources.map((s, i) => tile(`#/sc/${i}`, '', s.title, 'SoundCloud')).join(''), sources.length);
     for (const r of await Promise.allSettled(tasks)) if (r.status === 'rejected') fail(r.reason);
   },
 
@@ -166,8 +173,8 @@ const views = {
     const q = $('#q'), box = $('#results');
     if (!sp.signedIn()) {
       q.disabled = true;
-      box.innerHTML = `<div class="empty-state"><h2>Search needs your Spotify account</h2>
-        <p>Connect it to search songs, artists, albums and playlists. SoundCloud tracks come from the links you add in Library.</p>
+      box.innerHTML = `<div class="empty-state"><h2>Search runs on Spotify. <span class="dim">Connect it to search everything.</span></h2>
+        <p>Songs, artists, albums and playlists. SoundCloud tracks come from the links you add in Library.</p>
         <div class="btn-row"><button class="btn primary" data-act="login">Connect Spotify</button><a class="btn" href="#/library/soundcloud">${icon('cloud')} Add SoundCloud</a></div></div>`;
       return;
     }
@@ -350,10 +357,10 @@ async function runSearch(q) {
     const artists = (r.artists?.items || []).filter(Boolean);
     const albums = (r.albums?.items || []).filter(Boolean);
     const pls = (r.playlists?.items || []).filter(Boolean);
-    box.innerHTML = (tracks.length ? `<h2 class="section-title">Songs</h2><div class="group">${rows.html}</div>` : '')
-      + (artists.length ? `<h2 class="section-title">Artists</h2><div class="shelf">${artists.map((a) => tileBtn(`data-play-context="${esc(a.uri)}"`, sp.imageOf(a.images), a.name, '', true)).join('')}</div>` : '')
-      + (albums.length ? `<h2 class="section-title">Albums</h2><div class="shelf">${albums.map((a) => tile(`#/album/${a.id}`, sp.imageOf(a.images), a.name, a.artists?.[0]?.name)).join('')}</div>` : '')
-      + (pls.length ? `<h2 class="section-title">Playlists</h2><div class="shelf">${pls.map((p) => tile(`#/playlist/${p.id}`, sp.imageOf(p.images), p.name, p.owner?.display_name)).join('')}</div>` : '')
+    box.innerHTML = (tracks.length ? `${sectionTitle('Songs', tracks.length)}<div class="group">${rows.html}</div>` : '')
+      + (artists.length ? `${sectionTitle('Artists', artists.length)}<div class="shelf">${artists.map((a) => tileBtn(`data-play-context="${esc(a.uri)}"`, sp.imageOf(a.images), a.name, '', true)).join('')}</div>` : '')
+      + (albums.length ? `${sectionTitle('Albums', albums.length)}<div class="shelf">${albums.map((a) => tile(`#/album/${a.id}`, sp.imageOf(a.images), a.name, a.artists?.[0]?.name)).join('')}</div>` : '')
+      + (pls.length ? `${sectionTitle('Playlists', pls.length)}<div class="shelf">${pls.map((p) => tile(`#/playlist/${p.id}`, sp.imageOf(p.images), p.name, p.owner?.display_name)).join('')}</div>` : '')
       || `<p class="hint">No results for “${esc(lastQuery)}”.</p>`;
   } catch (e) { if (seq === searchSeq) fail(e); }
 }
@@ -649,11 +656,13 @@ function kinetic(el, delay) {
   el.dataset.k = '1';
   const text = el.textContent.trim();
   el.setAttribute('aria-label', text);
-  el.innerHTML = text.split(/\s+/).map((w, i) => `<span class="kw" aria-hidden="true"><span style="--i:${i}">${esc(w)}</span></span>`).join(' ');
+  // Words inside a .dim span (the muted second half of a two-tone headline) stay muted.
+  const words = [...el.childNodes].flatMap((n) => n.textContent.trim().split(/\s+/).filter(Boolean).map((w) => [w, n.classList?.contains('dim')]));
+  el.innerHTML = words.map(([w, dim], i) => `<span class="kw${dim ? ' dim' : ''}" aria-hidden="true"><span style="--i:${i}">${esc(w)}</span></span>`).join(' ');
   el.style.setProperty('--k0', `${delay}ms`);
 }
 // Sections rise in as they scroll into view; ones arriving together go one after another.
-const REVEAL = '.section-title, .shelf, .group, .deck, .hero, .counter-big, .seg, .welcome > p, .welcome > .btn-row, .setup';
+const REVEAL = '.section-title, .shelf, .group, .deck, .hero, .counter-big, .seg, .welcome > p, .welcome > .btn-row, .welcome > .facts, .setup';
 const revealIO = new IntersectionObserver((entries) => {
   entries.filter((e) => e.isIntersecting).forEach((e, i) => {
     e.target.style.setProperty('--rd', `${i * 70}ms`);
